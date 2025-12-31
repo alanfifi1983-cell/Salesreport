@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>114年度銷售日報表 - 多倉調撥分析版</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Plotly.js -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <!-- PapaParse -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- SheetJS (XLSX) for Excel Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Day.js -->
+    <script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dayjs@1/plugin/isoWeek.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dayjs@1/plugin/isBetween.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Math.js for statistics (Z-Score) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js"></script>
+    
+    <style>
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f3f4f6; }
+        .card { background: white; border-radius: 0.5rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); padding: 1.5rem; position: relative; }
+        .metric-value { font-size: 1.5rem; font-weight: bold; color: #1f2937; }
+        .metric-label { font-size: 0.875rem; color: #6b7280; }
+        
+        /* Drag & Drop Areas */
+        .drop-zone { border: 2px dashed #ccc; border-radius: 12px; padding: 20px; text-align: center; transition: all 0.3s; cursor: pointer; position: relative; }
+        .drop-zone.highlight { border-color: #3b82f6; background-color: #eff6ff; }
+        .drop-zone.loaded { border-color: #10b981; background-color: #ecfdf5; border-style: solid; }
+        
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #3b82f6; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; display: none; margin: 0 auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Modal Styles */
+        #chart-modal, #cust-modal, #confirm-modal { transition: opacity 0.3s ease-in-out; }
+        .modal-content { max-height: 90vh; }
+
+        /* Tag Input Styles */
+        .tag-container { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+        .tag { background-color: #fee2e2; color: #b91c1c; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.875rem; display: flex; align-items: center; border: 1px solid #fecaca; }
+        .tag button { margin-left: 0.5rem; color: #ef4444; font-weight: bold; cursor: pointer; }
+        .tag button:hover { color: #991b1b; }
+        
+        /* Custom scrollbar for tables */
+        .overflow-auto::-webkit-scrollbar { width: 8px; height: 8px; }
+        .overflow-auto::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .overflow-auto::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Toast Notifications */
+        #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 70; display: flex; flex-direction: column; gap: 10px; }
+        .toast { background: #1f2937; color: white; padding: 12px 24px; border-radius: 8px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); display: flex; align-items: center; font-size: 0.875rem; animation: slideIn 0.3s ease-out forwards; opacity: 0; transform: translateY(20px); }
+        .toast i { margin-right: 8px; color: #60a5fa; }
+        .toast.hide { animation: fadeOut 0.3s ease-in forwards; }
+        @keyframes slideIn { to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeOut { to { opacity: 0; transform: translateY(20px); } }
+
+        /* Status Badges */
+        .badge-urgent { background-color: #fef2f2; color: #dc2626; border: 1px solid #fecaca; padding: 2px 8px; border-radius: 9999px; font-size: 0.75rem; font-weight: bold; }
+        .badge-warning { background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 9999px; font-size: 0.75rem; font-weight: bold; }
+        .badge-safe { background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; padding: 2px 8px; border-radius: 9999px; font-size: 0.75rem; font-weight: bold; }
+        .badge-gray { background-color: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; padding: 2px 8px; border-radius: 9999px; font-size: 0.75rem; font-weight: bold; }
+        .badge-main { background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; margin-left: 4px; }
+
+        /* Filter Tabs */
+        .inv-tab { cursor: pointer; padding: 8px 16px; border-radius: 8px; font-size: 0.875rem; font-weight: 600; transition: all 0.2s; border: 1px solid transparent; }
+        .inv-tab.active { background-color: #3b82f6; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .inv-tab.inactive { background-color: #f3f4f6; color: #6b7280; border-color: #e5e7eb; }
+        .inv-tab.inactive:hover { background-color: #e5e7eb; color: #374151; }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <!-- Navbar -->
+    <nav class="bg-blue-600 text-white p-4 shadow-lg sticky top-0 z-40">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold"><i class="fas fa-chart-line mr-2"></i>銷售數據分析儀表板</h1>
+            <span class="text-sm bg-blue-700 px-3 py-1 rounded-full">Web 離線版 v9.5 + 自訂呆滯天數</span>
+        </div>
+    </nav>
+
+    <div class="container mx-auto px-4 py-8">
+        
+        <!-- File Upload Section -->
+        <div id="upload-section" class="mb-8 transition-all duration-500">
+            <div class="bg-white p-6 rounded-lg shadow-md max-w-5xl mx-auto">
+                <h2 class="text-xl font-bold mb-6 text-center text-gray-800">📊 數據匯入中心</h2>
+                
+                <!-- Encoding Selection -->
+                <div class="mb-6 flex items-center justify-center space-x-4 bg-gray-50 p-3 rounded border border-gray-200">
+                    <label class="font-bold text-gray-700 flex items-center"><i class="fas fa-language mr-2"></i> 檔案編碼：</label>
+                    <select id="encoding-select" class="border rounded p-1.5 bg-white shadow-sm focus:ring focus:ring-blue-200 text-sm">
+                        <option value="Big5" selected>Big5 (Excel/ERP 預設)</option>
+                        <option value="UTF-8">UTF-8 (一般系統)</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <!-- Sales File Upload -->
+                    <div>
+                        <h3 class="font-bold text-blue-600 mb-2 flex items-center"><i class="fas fa-file-invoice-dollar mr-2"></i>步驟 1: 銷售報表 (必填)</h3>
+                        <div id="drop-sales" class="drop-zone hover:bg-blue-50">
+                            <input type="file" id="fileSales" accept=".csv" class="hidden" onchange="handleSalesFile(this.files)">
+                            <div id="sales-preview">
+                                <i class="fas fa-cloud-upload-alt text-4xl text-blue-300 mb-3"></i>
+                                <p class="text-sm text-gray-500">拖曳 CSV 至此 或 點擊上傳</p>
+                                <button onclick="document.getElementById('fileSales').click()" class="mt-3 bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold py-2 px-6 rounded-full transition shadow">選擇銷售檔案</button>
+                            </div>
+                        </div>
+                        <div id="sales-status" class="mt-2 text-xs text-center text-gray-400 h-4">尚未選擇檔案</div>
+                    </div>
+
+                    <!-- Inventory File Upload -->
+                    <div>
+                        <h3 class="font-bold text-green-600 mb-2 flex items-center"><i class="fas fa-boxes mr-2"></i>步驟 2: 庫存總表 (含所有倉庫)</h3>
+                        <div id="drop-inventory" class="drop-zone hover:bg-green-50">
+                            <input type="file" id="fileInventory" accept=".csv" class="hidden" onchange="handleInventoryFile(this.files)">
+                            <div id="inventory-preview">
+                                <i class="fas fa-dolly-flatbed text-4xl text-green-300 mb-3"></i>
+                                <p class="text-sm text-gray-500">拖曳 CSV 至此 或 點擊上傳</p>
+                                <p class="text-xs text-gray-400 mt-1">(需含：分倉名稱, 產品代號, 分倉存量)</p>
+                                <button onclick="document.getElementById('fileInventory').click()" class="mt-3 bg-green-500 hover:bg-green-600 text-white text-sm font-bold py-2 px-6 rounded-full transition shadow">選擇庫存檔案</button>
+                            </div>
+                        </div>
+                        <div id="inventory-status" class="mt-2 text-xs text-center text-gray-400 h-4">若無上傳則不顯示補貨建議</div>
+                    </div>
+                </div>
+
+                <!-- Warehouse Selector (Visible after Inv Load) -->
+                <div id="warehouse-selectors" class="hidden mt-8 p-4 bg-gray-50 border border-gray-200 rounded-lg animate-fade-in">
+                    <h3 class="font-bold text-gray-700 mb-4 flex items-center"><i class="fas fa-map-marker-alt mr-2 text-red-500"></i>步驟 3: 設定倉庫分析目標</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-sm font-bold text-gray-700 mb-2">🏠 我的倉庫 (分析補貨對象)</label>
+                            <select id="select-target-warehouse" class="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-blue-200">
+                                <option value="" disabled selected>請選擇您的倉庫...</option>
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">系統將計算此倉庫的週轉天數與補貨需求。</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold text-gray-700 mb-2">🏭 總倉 (調撥來源參考)</label>
+                            <select id="select-main-warehouse" class="w-full border border-gray-300 rounded px-3 py-2 focus:ring-2 focus:ring-green-200">
+                                <option value="" disabled selected>請選擇總倉...</option>
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">若我的倉庫缺貨，系統會顯示總倉是否有庫存可調。</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-8 text-center border-t pt-6">
+                    <div id="loader" class="loader mb-4"></div>
+                    <button id="btn-analyze" onclick="startDashboard()" disabled class="bg-gray-300 text-white font-bold py-3 px-12 rounded-lg text-lg transition cursor-not-allowed shadow-none">
+                        開始分析
+                    </button>
+                    <div id="error-msg" class="text-center mt-4 text-sm hidden bg-red-50 p-2 rounded border border-red-200 text-red-700 max-w-lg mx-auto"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dashboard Section (Initially Hidden) -->
+        <div id="dashboard" class="hidden space-y-8">
+            
+            <!-- Global Header -->
+            <div class="flex flex-col md:flex-row justify-between items-center bg-white p-4 rounded-lg shadow-sm">
+                <div>
+                    <h2 class="text-2xl font-bold text-gray-800"><i class="fas fa-chart-pie mr-2 text-blue-600"></i>年度總覽</h2>
+                    <p class="text-sm text-gray-500">已套用篩選後的累計數據 <span id="current-wh-label" class="ml-2 px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-xs font-bold hidden"></span></p>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="window.location.reload()" class="text-sm text-gray-500 hover:text-red-600 hover:bg-red-50 px-3 py-1 rounded transition border border-gray-200">
+                        <i class="fas fa-redo mr-1"></i>重置
+                    </button>
+                </div>
+            </div>
+
+            <!-- Global KPI Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="card border-t-4 border-blue-500">
+                    <div class="metric-label">總營收</div>
+                    <div class="metric-value text-blue-700" id="kpi-revenue">$0</div>
+                </div>
+                <div class="card border-t-4 border-green-500">
+                    <div class="metric-label">總銷量</div>
+                    <div class="metric-value text-green-700" id="kpi-quantity">0</div>
+                </div>
+                <div class="card border-t-4 border-purple-500">
+                    <div class="metric-label">交易筆數</div>
+                    <div class="metric-value text-purple-700" id="kpi-orders">0</div>
+                </div>
+                <div class="card border-t-4 border-yellow-500">
+                    <div class="metric-label">平均客單價 (AOV)</div>
+                    <div class="metric-value text-yellow-700" id="kpi-aov">$0</div>
+                </div>
+            </div>
+            
+            <!-- INVENTORY ANALYSIS SECTION (Dynamic) -->
+            <div id="inventory-section" class="hidden">
+                <div class="bg-white rounded-lg shadow-lg border border-green-200 overflow-hidden">
+                    <div class="bg-green-50 p-4 border-b border-green-200 flex flex-wrap justify-between items-center gap-4">
+                        <div class="flex flex-col gap-2">
+                            <div>
+                                <h3 class="text-lg font-bold text-green-800 flex items-center">
+                                    <i class="fas fa-warehouse mr-2"></i>庫存補貨與調撥分析
+                                </h3>
+                                <div class="text-xs text-green-600 mt-1">
+                                    <i class="fas fa-info-circle mr-1"></i>針對 <span id="target-wh-name" class="font-bold underline"></span> 分析，調撥參考 <span id="main-wh-name" class="font-bold underline"></span>
+                                </div>
+                            </div>
+                            <!-- Analysis Period Selector -->
+                            <div class="flex items-center gap-2 mt-1">
+                                <label for="analysis-period" class="text-sm font-bold text-gray-700">分析/呆滯區間:</label>
+                                <select id="analysis-period" onchange="updateInventoryAnalysisPeriod()" class="text-sm border border-gray-300 rounded px-2 py-1 bg-white focus:ring-1 focus:ring-green-500">
+                                    <option value="30">30 天 (預設)</option>
+                                    <option value="60" selected>60 天</option>
+                                    <option value="90">90 天</option>
+                                    <option value="120">120 天</option>
+                                    <option value="180">180 天</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button onclick="exportInventoryExcel()" class="bg-green-600 hover:bg-green-700 text-white text-sm font-bold py-2 px-4 rounded shadow flex items-center">
+                            <i class="fas fa-file-excel mr-2"></i>匯出 Excel 報表 (含調撥建議)
+                        </button>
+                    </div>
+                    
+                    <div class="p-4 grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <!-- Inventory Summary -->
+                        <div class="lg:col-span-1 space-y-4">
+                            <div class="bg-red-50 p-4 rounded-lg border border-red-100 cursor-pointer hover:bg-red-100 transition" onclick="setInventoryFilter('urgent')">
+                                <div class="flex justify-between items-center">
+                                    <span class="text-red-700 font-bold">🔴 庫存告急 (售完 < 7天)</span>
+                                    <span class="text-2xl font-bold text-red-600" id="inv-count-urgent">0</span>
+                                </div>
+                                <div class="text-xs text-red-400 mt-1">建議立即補貨/調撥</div>
+                            </div>
+                            <div class="bg-yellow-50 p-4 rounded-lg border border-yellow-100 cursor-pointer hover:bg-yellow-100 transition" onclick="setInventoryFilter('warning')">
+                                <div class="flex justify-between items-center">
+                                    <span class="text-yellow-700 font-bold">🟡 庫存偏低 (< 14天)</span>
+                                    <span class="text-2xl font-bold text-yellow-600" id="inv-count-warning">0</span>
+                                </div>
+                                <div class="text-xs text-yellow-400 mt-1">需安排進貨計畫</div>
+                            </div>
+                            <div class="bg-gray-50 p-4 rounded-lg border border-gray-200 cursor-pointer hover:bg-gray-100 transition" onclick="setInventoryFilter('zombie')">
+                                <div class="flex justify-between items-center">
+                                    <span class="text-gray-600 font-bold">⚫ 呆滯庫存 (<span id="zombie-days-label">60</span>天無銷量)</span>
+                                    <span class="text-2xl font-bold text-gray-500" id="inv-count-zombie">0</span>
+                                </div>
+                                <div class="text-xs text-gray-400 mt-1">建議促銷出清</div>
+                            </div>
+                        </div>
+                        
+                        <!-- Inventory Table -->
+                        <div class="lg:col-span-2 flex flex-col h-[400px]">
+                            <!-- Filter Tabs -->
+                            <div class="flex gap-2 mb-3 overflow-x-auto pb-1">
+                                <button onclick="setInventoryFilter('all')" id="tab-all" class="inv-tab active">全部清單</button>
+                                <button onclick="setInventoryFilter('urgent')" id="tab-urgent" class="inv-tab inactive">🔴 告急</button>
+                                <button onclick="setInventoryFilter('warning')" id="tab-warning" class="inv-tab inactive">🟡 偏低</button>
+                                <button onclick="setInventoryFilter('zombie')" id="tab-zombie" class="inv-tab inactive">⚫ 呆滯</button>
+                            </div>
+                            
+                            <div class="overflow-auto flex-grow border rounded-lg bg-white relative">
+                                <table class="min-w-full text-sm text-left text-gray-500">
+                                    <thead class="text-xs text-gray-700 uppercase bg-gray-50 sticky top-0 z-10 shadow-sm">
+                                        <tr>
+                                            <th class="px-4 py-2">產品代號</th>
+                                            <th class="px-4 py-2">產品名稱</th>
+                                            <th class="px-4 py-2 text-right bg-blue-50">本倉庫存</th>
+                                            <th class="px-4 py-2 text-right bg-green-50">總倉庫存</th>
+                                            <th class="px-4 py-2 text-right" id="sales-period-header">60天銷量</th>
+                                            <th class="px-4 py-2 text-center">可售天數</th>
+                                            <th class="px-4 py-2 text-center">狀態</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="inventory-table-body"></tbody>
+                                </table>
+                                <div id="empty-inventory-msg" class="hidden absolute inset-0 flex items-center justify-center text-gray-400">此分類無資料</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Global Trend Section -->
+            <div class="card">
+                <div class="flex justify-between items-center mb-4 border-b pb-2">
+                    <h3 class="font-bold text-gray-700"><i class="fas fa-calendar-alt mr-2 text-blue-500"></i>營收趨勢分析</h3>
+                    <div class="flex items-center space-x-2">
+                        <div class="flex rounded-md shadow-sm" role="group">
+                            <button type="button" onclick="setTrendMode('day')" id="trend-day" class="px-3 py-1 text-xs font-bold text-white bg-blue-600 rounded-l hover:bg-blue-700">日</button>
+                            <button type="button" onclick="setTrendMode('month')" id="trend-month" class="px-3 py-1 text-xs font-bold text-gray-700 bg-gray-100 border border-gray-200 rounded-r hover:bg-gray-200">月</button>
+                        </div>
+                        <button onclick="openModal('chart-trend')" class="text-gray-400 hover:text-blue-600 p-1"><i class="fas fa-expand"></i></button>
+                    </div>
+                </div>
+                <div id="chart-trend" class="w-full h-80"></div>
+            </div>
+
+            <!-- Interactive Period Report Section -->
+            <div class="bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden">
+                <div class="bg-gray-50 p-6 border-b border-gray-200">
+                    <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+                        <div>
+                            <h3 class="text-xl font-bold text-gray-800 flex items-center">
+                                <i class="fas fa-filter text-blue-600 mr-2"></i>區間報表分析
+                            </h3>
+                            <p class="text-sm text-gray-500">自訂時間或選擇月份/週次，點擊圖表可互動</p>
+                        </div>
+                        
+                        <div class="flex flex-wrap items-center gap-3 bg-white p-2 rounded-lg shadow-sm border">
+                            <div class="flex rounded-md shadow-sm" role="group">
+                                <button type="button" onclick="setPeriodMode('month')" id="mode-month" class="px-3 py-2 text-sm font-bold text-white bg-blue-600 rounded-l-lg hover:bg-blue-700">月報</button>
+                                <button type="button" onclick="setPeriodMode('week')" id="mode-week" class="px-3 py-2 text-sm font-bold text-gray-700 bg-gray-100 border-t border-b border-gray-200 hover:bg-gray-200">週報</button>
+                                <button type="button" onclick="setPeriodMode('custom')" id="mode-custom" class="px-3 py-2 text-sm font-bold text-gray-700 bg-gray-100 border border-l-0 border-gray-200 rounded-r-lg hover:bg-gray-200">自訂</button>
+                            </div>
+                            
+                            <div id="period-dropdown-container">
+                                <select id="period-dropdown" onchange="renderPeriodData()" class="pl-4 pr-8 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 block w-48 text-gray-700 font-medium">
+                                </select>
+                            </div>
+
+                            <div id="custom-date-container" class="hidden flex items-center gap-2">
+                                <input type="date" id="custom-start" class="border border-gray-300 rounded px-2 py-1.5 text-sm">
+                                <span class="text-gray-400">至</span>
+                                <input type="date" id="custom-end" class="border border-gray-300 rounded px-2 py-1.5 text-sm">
+                                <button onclick="applyCustomRange()" class="bg-blue-500 text-white px-3 py-1.5 rounded text-sm hover:bg-blue-600"><i class="fas fa-check"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-4 pt-4 border-t border-gray-200 flex flex-wrap items-center gap-2">
+                        <span class="font-bold text-gray-700 text-sm"><i class="fas fa-user-tag mr-1 text-blue-500"></i>本期客戶鑽取:</span>
+                        <div class="flex-grow max-w-md flex gap-2">
+                            <input type="text" id="period-cust-input" list="period-cust-list" placeholder="輸入客戶名稱..." class="flex-grow border border-gray-300 rounded px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-200">
+                            <datalist id="period-cust-list"></datalist>
+                            <button onclick="searchCustomer()" class="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1.5 rounded text-sm font-bold whitespace-nowrap">查看</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-6 bg-blue-50/30">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-blue-100 flex items-center justify-between">
+                            <div><div class="text-xs font-bold text-blue-500 uppercase">區間營收</div><div class="text-2xl font-bold text-gray-800" id="p-kpi-rev">$0</div></div>
+                            <div class="text-blue-200 text-3xl"><i class="fas fa-money-bill-wave"></i></div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-green-100 flex items-center justify-between">
+                            <div><div class="text-xs font-bold text-green-500 uppercase">區間銷量</div><div class="text-2xl font-bold text-gray-800" id="p-kpi-qty">0</div></div>
+                            <div class="text-green-200 text-3xl"><i class="fas fa-box-open"></i></div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-yellow-100">
+                            <div class="text-xs font-bold text-yellow-600 uppercase mb-1">👑 區間銷售冠軍</div>
+                            <div class="text-lg font-bold text-gray-800 truncate" id="p-kpi-top-prod">-</div>
+                            <div class="text-xs text-gray-500" id="p-kpi-top-val"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- 1. Outlier Exclusion Filter (Moved Inside Dashboard) -->
+                    <div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-red-500 mb-6">
+                        <h3 class="font-bold text-gray-800 mb-2 flex items-center">
+                            <i class="fas fa-filter text-red-500 mr-2"></i> 數據排除過濾器 (Outlier Filter)
+                        </h3>
+                        <div class="flex gap-2 mb-2">
+                            <input type="text" id="exclude-input" list="product-list" placeholder="輸入產品名稱搜尋..." class="border border-gray-300 rounded px-3 py-2 w-full max-w-md text-sm">
+                            <datalist id="product-list"></datalist>
+                            <button onclick="addExclusion()" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 font-bold text-sm">加入排除</button>
+                        </div>
+                        <div id="excluded-tags" class="tag-container min-h-[30px]"></div>
+                    </div>
+
+                    <div id="anomaly-chart-container" class="bg-white p-4 rounded-lg shadow-sm border border-indigo-200 mb-6 relative">
+                        <div class="flex justify-between items-center mb-4 border-b pb-2">
+                            <div>
+                                <h4 class="font-bold text-indigo-700 flex items-center"><i class="fas fa-rocket mr-2"></i>本期黑馬爆發力指數 (Z-Score)</h4>
+                                <p class="text-xs text-gray-500">統計模型：比較本期銷量與該產品的歷史平均，找出「異常熱賣」的商品。</p>
+                            </div>
+                            <button onclick="openModal('chart-period-anomaly')" class="text-gray-400 hover:text-indigo-600"><i class="fas fa-expand"></i></button>
+                        </div>
+                        <div id="chart-period-anomaly" class="w-full h-72"></div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200 relative">
+                            <div class="flex justify-between items-center mb-4 border-b pb-2">
+                                <div><h4 class="font-bold text-gray-700">🔥 熱銷排行 (依金額)</h4></div>
+                                <button onclick="openModal('chart-period-rev')" class="text-gray-400 hover:text-blue-600"><i class="fas fa-expand"></i></button>
+                            </div>
+                            <div id="chart-period-rev" class="w-full h-72"></div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200 relative">
+                            <div class="flex justify-between items-center mb-4 border-b pb-2">
+                                <div><h4 class="font-bold text-gray-700">📦 熱門排行 (依數量)</h4></div>
+                                <button onclick="openModal('chart-period-qty')" class="text-gray-400 hover:text-blue-600"><i class="fas fa-expand"></i></button>
+                            </div>
+                            <div id="chart-period-qty" class="w-full h-72"></div>
+                        </div>
+                    </div>
+                    
+                     <div class="mt-6 bg-white p-4 rounded-lg shadow-sm border border-gray-200 relative">
+                        <div class="flex justify-between items-center mb-4 border-b pb-2">
+                            <div><h4 class="font-bold text-gray-700">🏢 主力客戶 (Top 5)</h4></div>
+                            <button onclick="openModal('chart-period-cust')" class="text-gray-400 hover:text-blue-600"><i class="fas fa-expand"></i></button>
+                        </div>
+                        <div id="chart-period-cust" class="w-full h-64"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table -->
+            <div class="card">
+                <h3 class="font-bold text-gray-700 mb-4">📄 最新 20 筆交易明細 (過濾後)</h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm text-left text-gray-500">
+                        <thead class="text-xs text-gray-700 uppercase bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3">日期</th>
+                                <th class="px-6 py-3">客戶</th>
+                                <th class="px-6 py-3">產品</th>
+                                <th class="px-6 py-3 text-right">數量</th>
+                                <th class="px-6 py-3 text-right">總額</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toast-container"></div>
+
+    <!-- CONFIRM EXCLUDE MODAL -->
+    <div id="confirm-modal" class="fixed inset-0 z-[60] bg-black bg-opacity-50 flex items-center justify-center hidden opacity-0 pointer-events-none">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-96 transform transition-all scale-100">
+            <h3 class="text-lg font-bold text-gray-900 mb-2">確認排除此產品？</h3>
+            <p class="text-sm text-gray-500 mb-4" id="confirm-prod-name">Product Name</p>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeModal('confirm-modal')" class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded hover:bg-gray-200">取消</button>
+                <button onclick="confirmExcludeAction()" class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded hover:bg-red-700">確認排除</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CHART MODAL -->
+    <div id="chart-modal" class="fixed inset-0 z-50 bg-black bg-opacity-75 flex items-center justify-center hidden opacity-0 pointer-events-none">
+        <div class="bg-white w-11/12 h-5/6 rounded-lg shadow-2xl flex flex-col modal-content relative">
+            <div class="flex justify-between items-center p-4 border-b">
+                <h3 class="text-lg font-bold text-gray-800">圖表放大預覽</h3>
+                <button onclick="closeModal('chart-modal')" class="text-gray-500 hover:text-red-500 text-2xl">&times;</button>
+            </div>
+            <div class="flex-grow p-4 bg-gray-50 relative"><div id="modal-chart-container" class="w-full h-full"></div></div>
+            <div class="p-2 text-center text-xs text-gray-400 border-t bg-white">按 ESC 鍵關閉</div>
+        </div>
+    </div>
+
+    <!-- CUSTOMER DETAIL MODAL -->
+    <div id="cust-modal" class="fixed inset-0 z-50 bg-black bg-opacity-75 flex items-center justify-center hidden opacity-0 pointer-events-none">
+        <div class="bg-white w-full max-w-4xl h-5/6 rounded-lg shadow-2xl flex flex-col modal-content relative mx-4">
+            <div class="flex justify-between items-center p-4 border-b bg-blue-50 rounded-t-lg">
+                <div>
+                    <h3 class="text-xl font-bold text-blue-800" id="cust-modal-title">客戶詳情</h3>
+                    <p class="text-sm text-blue-600" id="cust-modal-subtitle">期間明細</p>
+                </div>
+                <button onclick="closeModal('cust-modal')" class="text-gray-500 hover:text-red-500 text-2xl font-bold bg-white rounded-full w-8 h-8 flex items-center justify-center shadow-sm">&times;</button>
+            </div>
+            <div class="p-4 grid grid-cols-2 gap-4 border-b bg-white">
+                <div class="bg-blue-50 p-3 rounded border border-blue-100 text-center">
+                    <div class="text-xs text-blue-500 font-bold uppercase">期間購買總額</div>
+                    <div class="text-xl font-bold text-gray-800" id="cust-modal-rev">$0</div>
+                </div>
+                <div class="bg-green-50 p-3 rounded border border-green-100 text-center">
+                    <div class="text-xs text-green-500 font-bold uppercase">期間購買總量</div>
+                    <div class="text-xl font-bold text-gray-800" id="cust-modal-qty">0</div>
+                </div>
+            </div>
+            <div class="flex-grow p-0 overflow-hidden flex flex-col bg-gray-50">
+                <div class="overflow-auto flex-grow p-4">
+                    <table class="min-w-full text-sm text-left text-gray-600 bg-white shadow-sm rounded-lg overflow-hidden">
+                        <thead class="text-xs text-gray-700 uppercase bg-gray-100 sticky top-0">
+                            <tr>
+                                <th class="px-4 py-3">產品名稱</th>
+                                <th class="px-4 py-3 text-right">數量</th>
+                                <th class="px-4 py-3 text-right">平均單價</th>
+                                <th class="px-4 py-3 text-right">總金額</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cust-modal-body" class="divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="p-2 text-center text-xs text-gray-400 border-t bg-white rounded-b-lg">按 ESC 鍵關閉視窗</div>
+        </div>
+    </div>
+
+    <script>
+        dayjs.extend(window.dayjs_plugin_isoWeek);
+        dayjs.extend(window.dayjs_plugin_isBetween);
+
+        // --- STATE ---
+        let rawData = [];
+        // NEW STRUCTURE: { productCode: { name: string, warehouses: { 'WarehouseName': stock } } }
+        let inventoryData = null; 
+        let warehouseList = new Set();
+        let targetWarehouse = '';
+        let mainWarehouse = '';
+
+        let excludedProducts = new Set();
+        let currentPeriodMode = 'month'; 
+        let currentTrendMode = 'day'; 
+        let currentPeriodFilteredData = [];
+        let pendingExcludeName = '';
+        
+        // Global Inventory Analysis Storage
+        let currentInventoryAnalysis = []; 
+        let currentInvFilter = 'all';
+        let currentAnalysisDays = 60; // Default to 60 as requested
+
+        // --- TOAST ---
+        function showToast(msg, duration=3000) {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = 'toast';
+            el.innerHTML = `<i class="fas fa-info-circle"></i><span>${msg}</span>`;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.classList.add('hide');
+                el.addEventListener('animationend', () => el.remove());
+            }, duration);
+        }
+
+        // --- DRAG & DROP FOR TWO ZONES ---
+        function setupDropZone(id, handleFunc) {
+            const zone = document.getElementById(id);
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(e => {
+                zone.addEventListener(e, ev => {ev.preventDefault(); ev.stopPropagation();}, false);
+            });
+            ['dragenter', 'dragover'].forEach(e => zone.addEventListener(e, () => zone.classList.add('highlight'), false));
+            ['dragleave', 'drop'].forEach(e => zone.addEventListener(e, () => zone.classList.remove('highlight'), false));
+            zone.addEventListener('drop', e => handleFunc(e.dataTransfer.files), false);
+        }
+        setupDropZone('drop-sales', handleSalesFile);
+        setupDropZone('drop-inventory', handleInventoryFile);
+
+        // --- PARSING ---
+        function parseCSV(file, callback) {
+            document.getElementById('loader').style.display = 'block';
+            document.getElementById('error-msg').classList.add('hidden');
+            const encoding = document.getElementById('encoding-select').value;
+            
+            Papa.parse(file, {
+                header: true, skipEmptyLines: true, encoding: encoding, transformHeader: h => h.trim(),
+                complete: function(results) {
+                    document.getElementById('loader').style.display = 'none';
+                    callback(results);
+                },
+                error: function(err) {
+                    document.getElementById('loader').style.display = 'none';
+                    showError("CSV 解析失敗: " + err.message);
+                }
+            });
+        }
+
+        function showError(msg) {
+            const el = document.getElementById('error-msg');
+            el.innerText = msg;
+            el.classList.remove('hidden');
+        }
+
+        // --- HANDLE SALES FILE ---
+        function handleSalesFile(files) {
+            if(files.length === 0) return;
+            parseCSV(files[0], (results) => {
+                try {
+                    const data = results.data;
+                    if (!data || data.length === 0) throw new Error("銷售檔案為空");
+                    
+                    const required = ['銷貨日期', '客戶簡稱', '產品名稱', '數量', '小計'];
+                    const headers = results.meta.fields || [];
+                    const missing = required.filter(col => !headers.includes(col));
+                    if (missing.length > 0) throw new Error(`銷售檔缺少欄位: ${missing.join(', ')}`);
+                    
+                    const codeCol = headers.find(h => h.includes('產品代號') || h.includes('品號') || h.includes('料號'));
+
+                    let minDate = null;
+                    let maxDate = null;
+
+                    rawData = data.map(row => {
+                        let dateStr = row['銷貨日期'];
+                        let adDate = null;
+                        if (dateStr) {
+                            const parts = dateStr.toString().trim().split('.');
+                            if (parts.length === 3) {
+                                const year = parseInt(parts[0]) + 1911;
+                                adDate = `${year}-${parts[1]}-${parts[2]}`;
+                            }
+                        }
+                        if(adDate) {
+                            if(!minDate || adDate < minDate) minDate = adDate;
+                            if(!maxDate || adDate > maxDate) maxDate = adDate;
+                        }
+                        return {
+                            date: adDate,
+                            customer: row['客戶簡稱'],
+                            product: row['產品名稱'],
+                            code: codeCol ? row[codeCol] : null,
+                            qty: parseFloat(row['數量']) || 0,
+                            price: parseFloat(row['單價']) || 0,
+                            total: parseFloat(row['小計']) || 0
+                        };
+                    }).filter(d => d.date && !isNaN(d.qty)); 
+
+                    if(minDate && maxDate) {
+                        document.getElementById('custom-start').value = minDate;
+                        document.getElementById('custom-end').value = maxDate;
+                    }
+
+                    document.getElementById('drop-sales').classList.add('loaded');
+                    document.getElementById('sales-preview').innerHTML = `<i class="fas fa-check-circle text-4xl text-green-500 mb-2"></i><p class="font-bold text-gray-700">銷售檔已載入</p><p class="text-xs text-gray-500">${files[0].name}</p>`;
+                    document.getElementById('sales-status').innerText = `共 ${rawData.length} 筆資料`;
+                    
+                    checkReady();
+
+                } catch (err) {
+                    showError(err.message);
+                    document.getElementById('drop-sales').classList.remove('loaded');
+                }
+            });
+        }
+
+        // --- HANDLE INVENTORY FILE (MULTI-WAREHOUSE) ---
+        function handleInventoryFile(files) {
+            if(files.length === 0) return;
+            parseCSV(files[0], (results) => {
+                try {
+                    const data = results.data;
+                    if (!data || data.length === 0) throw new Error("庫存檔案為空");
+                    
+                    const headers = results.meta.fields || [];
+                    const codeCol = headers.find(h => h.includes('產品代號') || h.includes('品號'));
+                    const stockCol = headers.find(h => h.includes('分倉存量') || h.includes('庫存'));
+                    const nameCol = headers.find(h => h.includes('產品名稱') || h.includes('品名'));
+                    const whNameCol = headers.find(h => h.includes('分倉名稱') || h.includes('倉庫'));
+                    
+                    if (!codeCol || !stockCol || !whNameCol) throw new Error("庫存檔需包含「分倉名稱」、「產品代號」與「分倉存量」欄位");
+
+                    inventoryData = {};
+                    warehouseList = new Set();
+                    let count = 0;
+
+                    data.forEach(row => {
+                        const code = row[codeCol];
+                        const stock = parseFloat(row[stockCol]);
+                        const name = nameCol ? row[nameCol] : code;
+                        const whName = row[whNameCol];
+                        
+                        if(code && !isNaN(stock) && whName) {
+                            warehouseList.add(whName);
+                            
+                            if (!inventoryData[code]) {
+                                inventoryData[code] = { name: name, warehouses: {} };
+                            }
+                            // Store stock per warehouse
+                            inventoryData[code].warehouses[whName] = (inventoryData[code].warehouses[whName] || 0) + stock;
+                            count++;
+                        }
+                    });
+
+                    // Update UI
+                    document.getElementById('drop-inventory').classList.add('loaded');
+                    document.getElementById('inventory-preview').innerHTML = `<i class="fas fa-check-circle text-4xl text-green-500 mb-2"></i><p class="font-bold text-gray-700">庫存檔已載入</p><p class="text-xs text-gray-500">${files[0].name}</p>`;
+                    document.getElementById('inventory-status').innerText = `已識別 ${warehouseList.size} 個倉庫，共 ${Object.keys(inventoryData).length} 項產品`;
+                    
+                    // Populate Warehouse Selectors
+                    populateWarehouseSelectors();
+                    document.getElementById('warehouse-selectors').classList.remove('hidden');
+
+                    checkReady();
+
+                } catch (err) {
+                    showError(err.message);
+                    inventoryData = null;
+                    document.getElementById('drop-inventory').classList.remove('loaded');
+                }
+            });
+        }
+
+        function populateWarehouseSelectors() {
+            const targetSel = document.getElementById('select-target-warehouse');
+            const mainSel = document.getElementById('select-main-warehouse');
+            
+            // Clear existing options (except first placeholder)
+            targetSel.innerHTML = '<option value="" disabled selected>請選擇您的倉庫...</option>';
+            mainSel.innerHTML = '<option value="" disabled selected>請選擇總倉...</option>';
+
+            const sortedWarehouses = Array.from(warehouseList).sort();
+
+            sortedWarehouses.forEach(wh => {
+                const opt1 = document.createElement('option');
+                opt1.value = wh;
+                opt1.text = wh;
+                targetSel.appendChild(opt1);
+
+                const opt2 = document.createElement('option');
+                opt2.value = wh;
+                opt2.text = wh;
+                mainSel.appendChild(opt2);
+            });
+        }
+
+        function checkReady() {
+            if (rawData.length > 0) {
+                const btn = document.getElementById('btn-analyze');
+                btn.disabled = false;
+                btn.classList.remove('bg-gray-300', 'cursor-not-allowed');
+                btn.classList.add('bg-blue-600', 'hover:bg-blue-700', 'shadow-lg');
+            }
+        }
+
+        function startDashboard() {
+            if (rawData.length === 0) return;
+            
+            // Validate Warehouse Selection if Inventory loaded
+            if (inventoryData) {
+                targetWarehouse = document.getElementById('select-target-warehouse').value;
+                mainWarehouse = document.getElementById('select-main-warehouse').value;
+                
+                if (!targetWarehouse || !mainWarehouse) {
+                    alert("請選擇「我的倉庫」與「總倉」以便進行庫存分析！");
+                    return;
+                }
+                
+                document.getElementById('target-wh-name').innerText = targetWarehouse;
+                document.getElementById('main-wh-name').innerText = mainWarehouse;
+                document.getElementById('current-wh-label').innerText = `分析倉: ${targetWarehouse}`;
+                document.getElementById('current-wh-label').classList.remove('hidden');
+            }
+
+            document.getElementById('upload-section').classList.add('hidden');
+            document.getElementById('dashboard').classList.remove('hidden');
+            
+            const productSet = new Set(rawData.map(r => r.product));
+            const datalist = document.getElementById('product-list');
+            datalist.innerHTML = '';
+            productSet.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p;
+                datalist.appendChild(opt);
+            });
+            
+            updateDashboard();
+        }
+
+        // --- DASHBOARD LOGIC ---
+        function getFilteredData() {
+            if (excludedProducts.size === 0) return rawData;
+            return rawData.filter(r => !excludedProducts.has(r.product));
+        }
+
+        function updateDashboard() {
+            const data = getFilteredData();
+            
+            const totalRev = data.reduce((s, r) => s + r.total, 0);
+            const totalQty = data.reduce((s, r) => s + r.qty, 0);
+            document.getElementById('kpi-revenue').innerText = `$${Math.round(totalRev).toLocaleString()}`;
+            document.getElementById('kpi-quantity').innerText = Math.round(totalQty).toLocaleString();
+            document.getElementById('kpi-orders').innerText = data.length.toLocaleString();
+            document.getElementById('kpi-aov').innerText = data.length ? `$${Math.round(totalRev/data.length).toLocaleString()}` : '$0';
+
+            renderGlobalTrend(data);
+            populatePeriodDropdown(data); 
+            renderPeriodData(); 
+            renderTable(data);
+            
+            if(inventoryData && targetWarehouse) {
+                renderInventoryAnalysis(data);
+                document.getElementById('inventory-section').classList.remove('hidden');
+            } else {
+                document.getElementById('inventory-section').classList.add('hidden');
+            }
+        }
+        
+        function updateInventoryAnalysisPeriod() {
+            const val = document.getElementById('analysis-period').value;
+            currentAnalysisDays = parseInt(val);
+            // Update labels
+            document.getElementById('sales-period-header').innerText = `${currentAnalysisDays}天銷量`;
+            document.getElementById('zombie-days-label').innerText = currentAnalysisDays;
+            
+            // Re-run analysis
+            renderInventoryAnalysis(getFilteredData());
+        }
+
+        // --- NEW: INVENTORY ANALYSIS LOGIC (MULTI-WAREHOUSE) ---
+        function renderInventoryAnalysis(salesData) {
+            const dates = salesData.map(d => dayjs(d.date));
+            const maxDate = dates.reduce((a, b) => a.isAfter(b) ? a : b);
+            const startAnalysisDate = maxDate.subtract(currentAnalysisDays, 'day'); // Use selected days
+
+            const salesPeriodMap = {}; 
+            const salesNameMap = {}; 
+
+            salesData.forEach(r => {
+                const d = dayjs(r.date);
+                if(d.isAfter(startAnalysisDate)) {
+                    const key = r.code ? r.code : r.product; 
+                    salesPeriodMap[key] = (salesPeriodMap[key] || 0) + r.qty;
+                    salesNameMap[key] = r.product;
+                }
+            });
+
+            currentInventoryAnalysis = []; 
+            let countUrgent = 0;
+            let countWarning = 0;
+            let countZombie = 0;
+
+            for (const [code, info] of Object.entries(inventoryData)) {
+                if (excludedProducts.has(info.name)) continue;
+
+                // SPECIFIC WAREHOUSE STOCK
+                const stock = info.warehouses[targetWarehouse] || 0;
+                // MAIN WAREHOUSE STOCK (For reference)
+                const mainStock = info.warehouses[mainWarehouse] || 0;
+
+                let periodSales = salesPeriodMap[code] || 0;
+                
+                let daysLeft = 999;
+                let status = 'safe';
+                let sortScore = 0;
+
+                if (periodSales > 0) {
+                    const dailyRunRate = periodSales / currentAnalysisDays; // Use selected days
+                    daysLeft = stock / dailyRunRate;
+                    
+                    if (daysLeft < 7) {
+                        status = 'urgent';
+                        countUrgent++;
+                        sortScore = 1000 + (7 - daysLeft); 
+                    } else if (daysLeft < 14) {
+                        status = 'warning';
+                        countWarning++;
+                        sortScore = 100 + (14 - daysLeft);
+                    }
+                } else {
+                    if (stock > 0) {
+                        status = 'zombie';
+                        countZombie++;
+                        daysLeft = Infinity;
+                        sortScore = -1; 
+                    } else {
+                        status = 'nodata'; 
+                    }
+                }
+
+                if (status !== 'nodata') {
+                    currentInventoryAnalysis.push({
+                        code: code,
+                        name: info.name,
+                        stock: stock,
+                        mainStock: mainStock, // Add Main Stock
+                        periodSales: periodSales,
+                        days: daysLeft,
+                        status: status,
+                        score: sortScore
+                    });
+                }
+            }
+            
+            document.getElementById('inv-count-urgent').innerText = countUrgent;
+            document.getElementById('inv-count-warning').innerText = countWarning;
+            document.getElementById('inv-count-zombie').innerText = countZombie;
+
+            currentInventoryAnalysis.sort((a, b) => b.score - a.score);
+
+            setInventoryFilter(currentInvFilter); // Maintain current filter
+        }
+
+        // --- NEW: INVENTORY TABLE FILTERING ---
+        function setInventoryFilter(mode) {
+            currentInvFilter = mode;
+            
+            ['all', 'urgent', 'warning', 'zombie'].forEach(m => {
+                const btn = document.getElementById(`tab-${m}`);
+                if (m === mode) {
+                    btn.className = "inv-tab active";
+                } else {
+                    btn.className = "inv-tab inactive";
+                }
+            });
+
+            let filtered = [];
+            if (mode === 'all') {
+                filtered = currentInventoryAnalysis;
+            } else {
+                filtered = currentInventoryAnalysis.filter(i => i.status === mode);
+            }
+
+            const tbody = document.getElementById('inventory-table-body');
+            const emptyMsg = document.getElementById('empty-inventory-msg');
+            tbody.innerHTML = '';
+
+            if (filtered.length === 0) {
+                emptyMsg.classList.remove('hidden');
+            } else {
+                emptyMsg.classList.add('hidden');
+                
+                const displayData = mode === 'all' ? filtered.slice(0, 100) : filtered;
+
+                displayData.forEach(item => {
+                    if (mode === 'all' && item.status === 'safe' && item.days > 90) return;
+
+                    const tr = document.createElement('tr');
+                    tr.className = "border-b hover:bg-gray-50";
+                    
+                    let badge = '';
+                    let daysText = '';
+                    
+                    if (item.status === 'urgent') {
+                        badge = `<span class="badge-urgent">🔴 急缺貨</span>`;
+                        daysText = `<span class="text-red-600 font-bold">${Math.round(item.days * 10)/10} 天</span>`;
+                    } else if (item.status === 'warning') {
+                        badge = `<span class="badge-warning">🟡 需補貨</span>`;
+                        daysText = `<span class="text-yellow-600 font-bold">${Math.round(item.days * 10)/10} 天</span>`;
+                    } else if (item.status === 'zombie') {
+                        badge = `<span class="badge-gray">⚫ 滯銷</span>`;
+                        daysText = `<span class="text-gray-400">∞</span>`;
+                    } else {
+                        badge = `<span class="badge-safe">🟢 充足</span>`;
+                        daysText = `<span class="text-gray-600">${Math.round(item.days)} 天</span>`;
+                    }
+
+                    // Main stock highlight logic
+                    let mainStockDisplay = item.mainStock.toLocaleString();
+                    if ( (item.status === 'urgent' || item.status === 'warning') && item.mainStock > 0 ) {
+                        mainStockDisplay = `<span class="font-bold text-green-600">${item.mainStock} <i class="fas fa-check text-xs"></i></span>`;
+                    } else if (item.mainStock === 0) {
+                        mainStockDisplay = `<span class="text-gray-400">0</span>`;
+                    }
+
+                    tr.innerHTML = `
+                        <td class="px-4 py-2 font-medium text-gray-600 text-xs">${item.code}</td>
+                        <td class="px-4 py-2 font-medium text-gray-800">${item.name}</td>
+                        <td class="px-4 py-2 text-right bg-blue-50 font-bold text-blue-800">${item.stock.toLocaleString()}</td>
+                        <td class="px-4 py-2 text-right bg-green-50">${mainStockDisplay}</td>
+                        <td class="px-4 py-2 text-right text-gray-500">${item.periodSales.toLocaleString()}</td>
+                        <td class="px-4 py-2 text-center">${daysText}</td>
+                        <td class="px-4 py-2 text-center">${badge}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+        }
+
+        // --- NEW: EXCEL EXPORT (Updated with Main Warehouse) ---
+        function exportInventoryExcel() {
+            if (!currentInventoryAnalysis || currentInventoryAnalysis.length === 0) {
+                showToast("無庫存資料可匯出");
+                return;
+            }
+
+            const wb = XLSX.utils.book_new();
+
+            const formatData = (items) => items.map(i => ({
+                "產品代號": i.code,
+                "產品名稱": i.name,
+                [`${targetWarehouse}庫存`]: i.stock,
+                [`${mainWarehouse}庫存(調撥源)`]: i.mainStock,
+                "調撥建議": (i.status === 'urgent' || i.status === 'warning') && i.mainStock > 0 ? "可調撥" : "",
+                [`${currentAnalysisDays}天銷量`]: i.periodSales,
+                "可售天數": i.days === Infinity ? "∞" : Math.round(i.days * 10) / 10,
+                "狀態": i.status === 'urgent' ? '急缺貨' : i.status === 'warning' ? '需補貨' : i.status === 'zombie' ? '滯銷' : '充足'
+            }));
+
+            // Sheet 1: Urgent
+            const urgentData = currentInventoryAnalysis.filter(i => i.status === 'urgent');
+            if(urgentData.length > 0) {
+                const wsUrgent = XLSX.utils.json_to_sheet(formatData(urgentData));
+                XLSX.utils.book_append_sheet(wb, wsUrgent, "庫存告急");
+            }
+
+            // Sheet 2: Warning
+            const warningData = currentInventoryAnalysis.filter(i => i.status === 'warning');
+            if(warningData.length > 0) {
+                const wsWarning = XLSX.utils.json_to_sheet(formatData(warningData));
+                XLSX.utils.book_append_sheet(wb, wsWarning, "庫存偏低");
+            }
+
+            // Sheet 3: Zombie
+            const zombieData = currentInventoryAnalysis.filter(i => i.status === 'zombie');
+            if(zombieData.length > 0) {
+                const wsZombie = XLSX.utils.json_to_sheet(formatData(zombieData));
+                XLSX.utils.book_append_sheet(wb, wsZombie, "呆滯庫存");
+            }
+            
+            // Sheet 4: All
+            const allData = currentInventoryAnalysis;
+            const wsAll = XLSX.utils.json_to_sheet(formatData(allData));
+            XLSX.utils.book_append_sheet(wb, wsAll, "總庫存檢視");
+
+            XLSX.writeFile(wb, `庫存補貨建議表_${targetWarehouse}_${dayjs().format('YYYYMMDD')}.xlsx`);
+            showToast("Excel 報表已下載");
+        }
+
+        // --- EXCLUSION LOGIC ---
+        function addExclusion() {
+            const input = document.getElementById('exclude-input');
+            const val = input.value.trim();
+            if (val && !excludedProducts.has(val)) {
+                excludedProducts.add(val);
+                renderExclusionTags();
+                updateDashboard();
+                input.value = '';
+            }
+        }
+        function removeExclusion(val) {
+            excludedProducts.delete(val);
+            renderExclusionTags();
+            updateDashboard();
+        }
+        function renderExclusionTags() {
+            const container = document.getElementById('excluded-tags');
+            container.innerHTML = '';
+            excludedProducts.forEach(p => {
+                const tag = document.createElement('div');
+                tag.className = 'tag';
+                tag.innerHTML = `<span>${p}</span><button onclick="removeExclusion('${p}')">&times;</button>`;
+                container.appendChild(tag);
+            });
+        }
+
+        // --- CONFIRM EXCLUDE MODAL ---
+        function showConfirmExclude(prodName) {
+            if(excludedProducts.has(prodName)) return;
+            pendingExcludeName = prodName;
+            document.getElementById('confirm-prod-name').innerText = prodName;
+            const m = document.getElementById('confirm-modal');
+            m.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+            m.classList.add('opacity-100', 'pointer-events-auto');
+        }
+        function confirmExcludeAction() {
+            if(pendingExcludeName) {
+                excludedProducts.add(pendingExcludeName);
+                renderExclusionTags();
+                updateDashboard();
+                pendingExcludeName = '';
+            }
+            closeModal('confirm-modal');
+        }
+
+        // --- TREND CHART ---
+        function setTrendMode(mode) {
+            currentTrendMode = mode;
+            updateButtonStyles('trend', mode);
+            renderGlobalTrend(getFilteredData());
+        }
+
+        function renderGlobalTrend(data) {
+            const groupBy = (arr, keyFn) => arr.reduce((res, x) => {
+                const k = keyFn(x); (res[k] = res[k] || []).push(x); return res;
+            }, {});
+
+            let trendData = {};
+            let xTitle = "";
+            if (currentTrendMode === 'day') {
+                trendData = groupBy(data, d => d.date);
+                xTitle = "日期";
+            } else {
+                trendData = groupBy(data, d => dayjs(d.date).format('YYYY-MM'));
+                xTitle = "月份";
+            }
+            const labels = Object.keys(trendData).sort();
+            const values = labels.map(label => trendData[label].reduce((sum, r) => sum + r.total, 0));
+
+            Plotly.newPlot('chart-trend', [{
+                x: labels, y: values, type: 'scatter', mode: 'lines+markers',
+                marker: { color: currentTrendMode === 'day' ? '#3b82f6' : '#ea580c' },
+                line: { shape: 'spline' }, name: '營收'
+            }], {
+                margin: { t: 20, b: 40, l: 60, r: 20 },
+                yaxis: { title: '銷售額 ($)' }, xaxis: { title: xTitle }
+            }, {responsive: true});
+        }
+
+        // --- PERIOD ANALYSIS ---
+        function setPeriodMode(mode) {
+            currentPeriodMode = mode;
+            
+            const dropContainer = document.getElementById('period-dropdown-container');
+            const customContainer = document.getElementById('custom-date-container');
+            
+            if (mode === 'custom') {
+                dropContainer.classList.add('hidden');
+                customContainer.classList.remove('hidden');
+            } else {
+                dropContainer.classList.remove('hidden');
+                customContainer.classList.add('hidden');
+                populatePeriodDropdown(getFilteredData());
+            }
+
+            const modes = ['month', 'week', 'custom'];
+            modes.forEach(m => {
+                const btn = document.getElementById(`mode-${m}`);
+                let baseClass = "px-3 py-2 text-sm font-bold border-gray-200 ";
+                if (m === 'month') baseClass += "rounded-l-lg border-r ";
+                else if (m === 'custom') baseClass += "rounded-r-lg border-l-0 border ";
+                else baseClass += "border-t border-b ";
+
+                if(m === mode) btn.className = baseClass + "text-white bg-blue-600 hover:bg-blue-700";
+                else btn.className = baseClass + "text-gray-700 bg-gray-100 hover:bg-gray-200";
+            });
+
+            if (mode !== 'custom') renderPeriodData();
+        }
+
+        function applyCustomRange() {
+            renderPeriodData();
+        }
+
+        function populatePeriodDropdown(data) {
+            if (currentPeriodMode === 'custom') return;
+            const dropdown = document.getElementById('period-dropdown');
+            const currentVal = dropdown.value;
+            dropdown.innerHTML = '';
+            const periods = new Set();
+            data.forEach(row => {
+                const d = dayjs(row.date);
+                periods.add(currentPeriodMode === 'month' ? d.format('YYYY-MM') : `${d.year()}-W${d.isoWeek()}`);
+            });
+            const sortedPeriods = Array.from(periods).sort().reverse();
+            sortedPeriods.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p; opt.text = p;
+                dropdown.appendChild(opt);
+            });
+            if (sortedPeriods.includes(currentVal)) dropdown.value = currentVal;
+        }
+
+        function renderPeriodData() {
+            const data = getFilteredData();
+            let currentData = [];
+            const anomalyContainer = document.getElementById('anomaly-chart-container');
+
+            if (currentPeriodMode === 'custom') {
+                anomalyContainer.classList.add('hidden');
+                
+                const s = document.getElementById('custom-start').value;
+                const e = document.getElementById('custom-end').value;
+                if (!s || !e) return;
+                
+                const start = dayjs(s);
+                const end = dayjs(e);
+                
+                currentData = data.filter(row => {
+                    const d = dayjs(row.date);
+                    return d.isSame(start) || d.isSame(end) || d.isBetween(start, end);
+                });
+            } else {
+                anomalyContainer.classList.remove('hidden');
+                
+                const selectedPeriod = document.getElementById('period-dropdown').value;
+                if(!selectedPeriod) return;
+                
+                currentData = data.filter(row => {
+                    const d = dayjs(row.date);
+                    const pKey = currentPeriodMode === 'month' ? d.format('YYYY-MM') : `${d.year()}-W${d.isoWeek()}`;
+                    return pKey === selectedPeriod;
+                });
+            }
+
+            currentPeriodFilteredData = currentData;
+
+            // Update Customer Datalist
+            const periodCustSet = new Set(currentData.map(r => r.customer));
+            const custDatalist = document.getElementById('period-cust-list');
+            custDatalist.innerHTML = '';
+            periodCustSet.forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c;
+                custDatalist.appendChild(opt);
+            });
+
+            // Stats
+            const pRev = currentData.reduce((s, r) => s + r.total, 0);
+            const pQty = currentData.reduce((s, r) => s + r.qty, 0);
+            document.getElementById('p-kpi-rev').innerText = `$${Math.round(pRev).toLocaleString()}`;
+            document.getElementById('p-kpi-qty').innerText = Math.round(pQty).toLocaleString();
+
+            const prodStats = {};
+            const custStats = {};
+            currentData.forEach(r => {
+                if(!prodStats[r.product]) prodStats[r.product] = {rev:0, qty:0};
+                prodStats[r.product].rev += r.total;
+                prodStats[r.product].qty += r.qty;
+                if(!custStats[r.customer]) custStats[r.customer] = 0;
+                custStats[r.customer] += r.total;
+            });
+
+            const sortedRev = Object.entries(prodStats).map(([k,v])=>({name:k,...v})).sort((a,b)=>b.rev-a.rev);
+            const sortedQty = Object.entries(prodStats).map(([k,v])=>({name:k,...v})).sort((a,b)=>b.qty-a.qty);
+            
+            if(sortedRev.length > 0) {
+                document.getElementById('p-kpi-top-prod').innerText = sortedRev[0].name;
+                document.getElementById('p-kpi-top-val').innerText = `$${Math.round(sortedRev[0].rev).toLocaleString()}`;
+            } else {
+                document.getElementById('p-kpi-top-prod').innerText = "-";
+                document.getElementById('p-kpi-top-val').innerText = "";
+            }
+
+            plotBar('chart-period-rev', sortedRev.slice(0,10), 'name', 'rev', '#8b5cf6', true);
+            plotBar('chart-period-qty', sortedQty.slice(0,10), 'name', 'qty', '#10b981', true);
+            
+            const topCust = Object.entries(custStats).sort((a,b)=>b[1]-a[1]).slice(0,5);
+            Plotly.newPlot('chart-period-cust', [{
+                x: topCust.map(i=>i[1]), y: topCust.map(i=>i[0]), type:'bar', orientation:'h',
+                marker:{color:'#3b82f6'}, transforms:[{type:'sort', target:'x', order:'ascending'}]
+            }], {margin:{t:10, b:30, l:100, r:20}}, {responsive:true});
+
+            document.getElementById('chart-period-cust').on('plotly_click', function(data){
+                if(data.points.length > 0) openCustomerDetail(data.points[0].y);
+            });
+            
+            document.getElementById('chart-period-rev').on('plotly_click', function(data){
+                if(data.points.length > 0) showConfirmExclude(data.points[0].x);
+            });
+            document.getElementById('chart-period-qty').on('plotly_click', function(data){
+                if(data.points.length > 0) showConfirmExclude(data.points[0].x);
+            });
+
+            if(currentPeriodMode !== 'custom') {
+                const selectedPeriod = document.getElementById('period-dropdown').value;
+                const historyGrouping = {}; 
+
+                data.forEach(row => {
+                    const d = dayjs(row.date);
+                    const pKey = currentPeriodMode === 'month' ? d.format('YYYY-MM') : `${d.year()}-W${d.isoWeek()}`;
+                    if(pKey !== selectedPeriod) {
+                        if (!historyGrouping[pKey]) historyGrouping[pKey] = {};
+                        if (!historyGrouping[pKey][row.product]) historyGrouping[pKey][row.product] = 0;
+                        historyGrouping[pKey][row.product] += row.qty;
+                    }
+                });
+
+                const historySeries = {}; 
+                Object.values(historyGrouping).forEach(periodProds => {
+                    Object.entries(periodProds).forEach(([prod, qty]) => {
+                        if (!historySeries[prod]) historySeries[prod] = [];
+                        historySeries[prod].push(qty);
+                    });
+                });
+
+                const anomalies = [];
+                Object.entries(prodStats).forEach(([prod, currStats]) => {
+                    const currQty = currStats.qty;
+                    const history = historySeries[prod] || [];
+                    if (history.length < 2) return; 
+                    const mean = math.mean(history);
+                    const std = math.std(history);
+                    if (std > 0) {
+                        const zScore = (currQty - mean) / std;
+                        if (zScore > 1.0 && currQty > 3) anomalies.push({name: prod, z: zScore, curr: currQty, avg: mean});
+                    }
+                });
+                anomalies.sort((a,b) => b.z - a.z);
+
+                if (anomalies.length > 0) {
+                    const topAnomalies = anomalies.slice(0, 10);
+                    Plotly.newPlot('chart-period-anomaly', [{
+                        x: topAnomalies.map(i => i.name), y: topAnomalies.map(i => i.z), type: 'bar', marker: { color: '#4f46e5' },
+                        text: topAnomalies.map(i => `本期:${i.curr} (均:${Math.round(i.avg)})`), textposition: 'auto',
+                        hovertemplate: '<b>%{x}</b><br>Z-Score: %{y:.2f}<br>本期銷量: %{customdata[0]}<br>歷史平均: %{customdata[1]:.1f}<extra></extra>',
+                        customdata: topAnomalies.map(i => [i.curr, i.avg])
+                    }], { margin: { t: 10, b: 80, l: 50, r: 20 }, yaxis: { title: 'Z-Score' }, xaxis: { tickangle: -20 } }, {responsive: true});
+                } else {
+                    document.getElementById('chart-period-anomaly').innerHTML = '<div class="flex items-center justify-center h-full text-gray-400">本期無顯著異常熱賣商品</div>';
+                }
+            }
+        }
+
+        // --- CUSTOMER DRILL DOWN LOGIC ---
+        function searchCustomer() {
+            const name = document.getElementById('period-cust-input').value.trim();
+            if(name) openCustomerDetail(name);
+        }
+
+        function openCustomerDetail(custName) {
+            const custData = currentPeriodFilteredData.filter(r => r.customer === custName);
+            if(custData.length === 0) {
+                showToast(`找不到客戶 "${custName}" 在本期的交易紀錄。`);
+                return;
+            }
+            const totalRev = custData.reduce((s, r) => s + r.total, 0);
+            const totalQty = custData.reduce((s, r) => s + r.qty, 0);
+            const prodSummary = {};
+            custData.forEach(r => {
+                if(!prodSummary[r.product]) prodSummary[r.product] = {qty: 0, total: 0};
+                prodSummary[r.product].qty += r.qty;
+                prodSummary[r.product].total += r.total;
+            });
+            const sortedProds = Object.entries(prodSummary).map(([p, v]) => ({name: p, ...v})).sort((a, b) => b.total - a.total);
+
+            document.getElementById('cust-modal-title').innerText = custName;
+            document.getElementById('cust-modal-subtitle').innerText = currentPeriodMode === 'custom' ? 
+                `區間: ${document.getElementById('custom-start').value} ~ ${document.getElementById('custom-end').value}` :
+                `區間: ${document.getElementById('period-dropdown').value}`;
+            
+            document.getElementById('cust-modal-rev').innerText = `$${Math.round(totalRev).toLocaleString()}`;
+            document.getElementById('cust-modal-qty').innerText = Math.round(totalQty).toLocaleString();
+
+            const tbody = document.getElementById('cust-modal-body');
+            tbody.innerHTML = '';
+            sortedProds.forEach(p => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-blue-50";
+                const avgPrice = p.qty ? p.total / p.qty : 0;
+                tr.innerHTML = `
+                    <td class="px-4 py-3 font-medium text-gray-900 break-words">${p.name}</td>
+                    <td class="px-4 py-3 text-right">${p.qty}</td>
+                    <td class="px-4 py-3 text-right text-gray-500">$${Math.round(avgPrice).toLocaleString()}</td>
+                    <td class="px-4 py-3 text-right font-bold text-gray-800">$${Math.round(p.total).toLocaleString()}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            const modal = document.getElementById('cust-modal');
+            modal.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+            modal.classList.add('opacity-100', 'pointer-events-auto');
+        }
+
+        // --- HELPERS ---
+        function plotBar(id, data, xKey, yKey, color, hoverEffect=false) {
+            const layout = {margin:{t:10, b:80, l:50, r:20}, xaxis:{tickangle:-20}};
+            if(hoverEffect) layout.hovermode = 'closest';
+            
+            Plotly.newPlot(id, [{
+                x: data.map(i=>i[xKey]), y: data.map(i=>i[yKey]), type:'bar', marker:{color:color},
+                hovertemplate: hoverEffect ? '<b>%{x}</b><br>數值: %{y}<br><i>點擊排除</i><extra></extra>' : null
+            }], layout, {responsive:true});
+        }
+
+        function updateButtonStyles(prefix, mode) {
+            if(prefix === 'trend') {
+                const modes = ['day', 'month'];
+                modes.forEach(m => {
+                    const btn = document.getElementById(`trend-${m}`);
+                    if(m === mode) btn.className = "px-3 py-1 text-xs font-bold text-white bg-blue-600 " + (m==='day'?'rounded-l':'rounded-r');
+                    else btn.className = "px-3 py-1 text-xs font-bold text-gray-700 bg-gray-100 border border-gray-200 " + (m==='day'?'rounded-l':'rounded-r');
+                });
+            }
+        }
+
+        function renderTable(data) {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+            data.sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,20).forEach(row=>{
+                const tr = document.createElement('tr');
+                tr.className = "bg-white border-b";
+                tr.innerHTML = `<td class="px-6 py-4">${row.date}</td><td class="px-6 py-4">${row.customer}</td><td class="px-6 py-4 truncate max-w-xs">${row.product}</td><td class="px-6 py-4 text-right">${row.qty}</td><td class="px-6 py-4 text-right">$${row.total.toLocaleString()}</td>`;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // --- MODAL COMMON ---
+        const confirmModal = document.getElementById('confirm-modal');
+        const chartModal = document.getElementById('chart-modal');
+        const custModal = document.getElementById('cust-modal');
+        
+        function openModal(id) {
+            const m = document.getElementById(id);
+            m.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+            m.classList.add('opacity-100', 'pointer-events-auto');
+            if(id === 'chart-modal') {
+                // ...existing chart zoom logic...
+            }
+            if(id.startsWith('chart-') && id !== 'chart-modal') {
+                 const src = document.getElementById(id);
+                 if(src && src.data) {
+                    chartModal.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+                    chartModal.classList.add('opacity-100', 'pointer-events-auto');
+                    const layout = JSON.parse(JSON.stringify(src.layout));
+                    layout.autosize = true; layout.width=null; layout.height=null;
+                    Plotly.newPlot('modal-chart-container', src.data, layout, {responsive:true});
+                 }
+            }
+        }
+        function closeModal(id) {
+            const m = document.getElementById(id);
+            m.classList.add('hidden', 'opacity-0', 'pointer-events-none');
+            m.classList.remove('opacity-100', 'pointer-events-auto');
+            if(id === 'chart-modal') Plotly.purge('modal-chart-container');
+        }
+        document.addEventListener('keydown', e => {
+            if(e.key==="Escape") {
+                closeModal('chart-modal');
+                closeModal('cust-modal');
+                closeModal('confirm-modal');
+            }
+        });
+        chartModal.addEventListener('click', e => {if(e.target===chartModal) closeModal('chart-modal')});
+        custModal.addEventListener('click', e => {if(e.target===custModal) closeModal('cust-modal')});
+        confirmModal.addEventListener('click', e => {if(e.target===confirmModal) closeModal('confirm-modal')});
+    </script>
+</body>
+</html>
